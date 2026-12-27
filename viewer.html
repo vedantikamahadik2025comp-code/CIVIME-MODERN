@@ -1,0 +1,468 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CIVIME • House model</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;font:14px system-ui;color:#203956;background:radial-gradient(ellipse at 50% 40%,#fff,#dde7ef);border-radius:14px}
+header,footer{display:flex;align-items:center;justify-content:center;gap:6px;padding:12px;flex-wrap:wrap}
+button,select{font:600 13px system-ui;border:1px solid #cedae7;background:#ffffffeb;color:inherit;border-radius:9px;cursor:pointer;padding:9px 12px}
+button:hover,button[aria-pressed=true]{background:#173b68;color:white}
+main{position:relative;flex:1;min-height:0}canvas{position:absolute;inset:0;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+footer{font-size:12px;color:#425772}#info{position:absolute;left:50%;bottom:3px;transform:translateX(-50%);background:#102e4e;color:white;padding:7px 12px;border-radius:8px;pointer-events:none;white-space:nowrap}#info:empty{display:none}
+header{padding:10px;gap:5px}header button,header select{font-size:12px;padding:8px 10px;border-radius:6px}
+#services,#applyStyle{background:#164944;color:white}
+#custom{border:0;border-radius:12px;padding:21px;width:min(440px,92vw);color:#24383c}
+#custom::backdrop{background:#142d385f}
+#custom input{width:100%;padding:11px;margin:12px 0;border:1px solid #aab8bd;border-radius:5px}
+#custom p{line-height:1.5}#custom form{text-align:left}
+@media(max-width:620px){header button,header select{font-size:11px;padding:6px}}
+#furnish:not([hidden]){display:inline-flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #bbcbd1;background:white;border-radius:7px;color:#163e40;font-size:12px;font-weight:600;cursor:pointer}
+#interiors{appearance:none;cursor:pointer;margin:0;width:32px;height:18px;border-radius:12px;background:#758492;position:relative}
+#interiors:checked{background:#12675c}
+#interiors:before{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:white}
+#interiors:checked:before{left:17px}
+#tags{position:absolute;inset:0;overflow:hidden;pointer-events:none}#tags span{position:absolute;transform:translate(-50%,-50%);font:600 11px system-ui;color:#163542;background:#fffffff0;border:1px solid #aabcc3;border-radius:4px;padding:2px 6px;white-space:nowrap}
+#outsideBar{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:4px 0}
+#exterior{background:#144d49;color:white;border:0;padding:10px 18px;box-shadow:0 3px 9px #173d4324}
+#angles:not([hidden]){display:flex;gap:4px}
+#angles button{padding:7px 9px;font-size:12px}
+</style>
+<header><select hidden id="facadeFinish" aria-label="Exterior finish"><option value="sand">Sand & cedar</option><option value="graphite">Graphite & bronze</option><option value="chalk">Arctic white</option><option value="timber">Natural timber</option><option value="clay">Terracotta</option></select><select hidden id="roofStyle" aria-label="Rooftop"><option value="solar">Solar roof</option><option value="garden">Roof garden</option><option value="lounge">Sky lounge</option></select><button id="services">MEP view</button><select id="level" aria-label="View"></select><button id="labels" aria-pressed="true">Room names</button><label id="furnish"><input type="checkbox" role="switch" id="interiors" autocomplete="off">Full interiors</label><button id="ask">Style home</button><select hidden id="stairMenu" aria-label="Compare staircases"></select><select id="finish" aria-label="Interior palette"><option>Walnut & linen</option><option>Oak & sage</option><option>Midnight blue</option></select><button id="walls" aria-pressed="false">Tall walls</button><button id="topview">Top view</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="reset">Reset</button></header>
+<dialog id="custom"><form id="designHome"><b>Style the whole home</b>
+<p>Pick a palette with walnut, oak or midnight. For sofas, try navy, ivory, grey, green or terracotta.</p>
+<input id="request" placeholder="Oak with a green sofa" aria-label="Home style" maxlength="160">
+<p id="result" role="status">Only these keywords change the model.</p>
+<button id="applyStyle">Apply style</button> <button type="button" id="cancel">Cancel</button></form></dialog>
+<!--MEP--><main><canvas></canvas><div id="tags"></div><aside hidden id="sheet"><b>M–01 / SERVICES</b><strong id="storey"></strong><svg id="diagram"></svg><small id="counts"></small></aside><div hidden id="phase"></div><div id="info"></div></main>
+<div id="outsideBar"><button id="exterior" aria-pressed="false">Explore exterior</button><div hidden id="angles"><button data-angle="0">Front</button><button data-angle="1.570796">Right</button><button data-angle="3.14159">Rear</button><button data-angle="-1.570796">Left</button></div></div>
+<footer>Drag to rotate · Scroll to zoom · Select a room for dimensions</footer>
+<script>/*LIB*/</script>
+<script>
+const floors=/*DATA*/;
+if(floors.length)start(floors);
+else window.addEventListener('message',function receive(e){
+ if(e.source===parent && e.origin===location.origin && Array.isArray(e.data)&&e.data.length){
+ window.removeEventListener('message',receive);start(e.data)}
+});
+function start(plans){
+ const T=THREE,$=id=>document.getElementById(id),level=$('level'),cv=document.querySelector('canvas'),stage=cv.parentNode;
+ plans.forEach((p,i)=>level.add(new Option(p.name,i)));level.add(new Option('Full exterior',-1));if(plans.length>1)level.add(new Option('Exploded floors',-2));
+ let renderer;
+ try{renderer=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true})}
+ catch(e){stage.textContent='3D needs WebGL. Enable graphics acceleration in your browser and reopen this view.';return}
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+ const scene=new T.Scene(),cam=new T.OrthographicCamera(),sun=new T.DirectionalLight(0xfff2d9,2.1);
+ const {W,D}=plans[0],span=Math.hypot(W,D,10*plans.length);
+ sun.position.set(-span,span*2,span*.7);sun.castShadow=true;
+ Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.1,far:span*5});
+ sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.034;
+ scene.add(sun,new T.HemisphereLight(0xf3f8ff,0xe6d6c8,1.85));
+ const cube=new T.BoxGeometry(),mat=new T.MeshStandardMaterial({roughness:.83});
+ let lift=0,exploded=false,mesh,boxes,az,tilt,zoom,tall=false,ext=false,center,plan;
+ // Engine coordinates are feet from the front left. Three.js uses Y for height.
+ function box(x,y,z,w,d,h,color){
+  boxes.push([new T.Matrix4().makeScale(w,h,d).setPosition(x+w/2-W/2,lift+z+h/2,D/2-y-d/2),new T.Color(color)])
+ }
+ const oak=0xae7348,white=0xfffaf0,ink=0x314456,teal=0x408688;
+ // Site and facade details use the same footprint as the floor plan.
+ const site=plans[0].court,finishMenu=$('facadeFinish'),roofMenu=$('roofStyle');
+ const surfaces={
+  sand:[0xeee5d4,0x4a5559,0xa45e34,0xfffaf0],
+  graphite:[0x29363e,0x15212a,0xb58251,0x53616c],
+  chalk:[0xffffff,0x526779,0xc2a17f,0xf4f4ef],
+  timber:[0x474438,0x272d2e,0xc18143,0xd8c6a9],
+  clay:[0xe6c6a6,0x733e2f,0xa94b34,0xc47a56]
+ };
+ let porcelain,stone,cedar,renderWall;
+ finishMenu.value=site?.finish||'sand';
+ roofMenu.value=({chalk:'lounge',timber:'garden',clay:'garden'})[finishMenu.value]||'solar';
+ finishMenu.onchange=roofMenu.onchange=()=>build();
+ const leafGeo=new T.DodecahedronGeometry(1,0),leaves=new T.Group();
+ scene.add(leaves);
+ function canopy(x,y,z,r,c){
+   const o=new T.Mesh(leafGeo,new T.MeshStandardMaterial({color:c,flatShading:true}));
+   o.position.set(x-W/2,z+lift,D/2-y);o.scale.set(r,r*1.18,r);
+   o.rotation.y=x;o.castShadow=o.receiveShadow=true;leaves.add(o)
+ }
+ function tree(x,y,s){
+   box(x-.16,y-.16,-.2,.32,.32,s*1.9,0x694329);
+   canopy(x,y,2.2*s,s,0x50845a);canopy(x-.5*s,y+.25*s,1.62*s,.76*s,0x385e4d);
+   canopy(x+.52*s,y-.21*s,1.81*s,.68*s,0x72985a)
+ }
+ function hedge(x,y,z,n){
+   box(x,y,z,n,1.2,1.1,stone);
+   for(let j=.6;j<n;j+=.83)canopy(x+j,y+.6,z+1.3,.62+.14*Math.sin(j*7),j%2<1?0x53814e:0x86a45d)
+ }
+ function pergola(x,y,z,w,d){
+   for(const a of [x,x+w-.28])for(const b of [y,y+d-.28])box(a,b,z,.28,.28,7.6,stone);
+   for(const b of [y,y+d-.28])box(x,b,z+7.4,w,.28,.4,stone);
+   for(let a=x;a<x+w;a+=.87)box(a,y-.3,z+7.8,.34,d+.6,.34,cedar)
+ }
+ /*INTERIORS*/
+ const stairRoom=plans[0].rooms.find(r=>r.type==='stairs'),flightLayer=new T.Group();
+ scene.add(flightLayer);
+ const stairMenu=$('stairMenu');
+ if(stairRoom){
+  for(const [k,f] of Object.entries(plans[0].flights))stairMenu.add(new Option(f.label,k));
+  stairMenu.value=stairRoom.staircase||'return'
+ }
+ function clearFlights(){
+  flightLayer.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});flightLayer.clear()
+ }
+ function flight(group,shape,r,detail){
+  const mats=new Map();
+  const wood=scheme[2],dark=0x26363a,gold=0xc08b43;
+  function put(geo,c){
+   if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:c===gold?.31:.63,metalness:c===gold?.55:.09}));
+   const o=new T.Mesh(geo,mats.get(c));o.castShadow=o.receiveShadow=true;group.add(o);return o
+  }
+  const point=([x,y,h])=>new T.Vector3(x,h,-y);
+  function rod(a,b,radius,c){
+   const A=point(a),B=point(b),axis=B.clone().sub(A);
+   if(axis.length()<.001)return;
+   const o=put(new T.CylinderGeometry(radius,radius,axis.length(),detail?16:6),c);
+   o.position.copy(A).lerp(B,.5);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize())
+  }
+  function slab(poly,height,t,c){
+   const path=new T.Shape(poly.map(([x,y])=>new T.Vector2(x,y)));
+   const o=put(new T.ExtrudeGeometry(path,{depth:t,bevelEnabled:false}),c);
+   o.rotation.x=-Math.PI/2;o.position.y=height-t
+  }
+  if(shape.pole){
+   rod([...shape.pole,0],[...shape.pole,10.35],.24,dark);
+   rod([...shape.pole,10.35],[...shape.pole,10.45],.25,gold)
+  }
+  const centers=[];
+  shape.treads.forEach((poly,i)=>{
+   const h=(i+1)*10/18;
+   slab(poly,h,.16,wood);
+   slab(poly,h-.16,.07,dark);
+   const mid=poly.reduce((v,p)=>[v[0]+p[0]/poly.length,v[1]+p[1]/poly.length],[0,0]);
+   centers.push([...mid,h-.24]);
+   if(shape.pole)rod([...shape.pole,h-.37],[...mid,h-.2],.081,gold)
+  });
+  if(!shape.pole){
+   centers.forEach((p,i)=>rod(i?centers[i-1]:[p[0],p[1],0],p,.16,dark));
+  }
+  for(const rail of shape.rails){
+   rail.forEach(([x,y,h],i)=>{
+    rod([x,y,Math.max(0,h-.1)],[x,y,h+2.9],.043,dark);
+    if(i){
+     const [a,b,k]=rail[i-1];
+     rod([a,b,k+2.9],[x,y,h+2.9],.084,gold);
+     if(detail)rod([a,b,k+1.54],[x,y,h+1.54],.024,dark)
+    }
+   })
+  }
+  if(detail){
+   const cx=r.w/2,cy=r.d/2;
+   const wide=shape.pole?8.4:r.w+1.4,depth=shape.pole?8.4:r.d+.55;
+   function plinth(y,w,d,h,c){
+    put(new T.BoxGeometry(w,h,d),c).position.set(cx,y,-cy)
+   }
+   plinth(-.35,wide,depth,.54,dark);plinth(-.085,wide+.05,depth+.05,.045,gold);
+   plinth(-.025,wide,depth,.08,0xe6d8c4);
+  }
+ }
+ stairMenu.hidden=!stairRoom;
+ stairMenu.title='Preview stair style. Use Design to update the drawings.';
+ stairMenu.onchange=()=>{pauseTour();build()};
+ function siteWork(){
+   box(-2,-2,-1,W+4,D+4,.58,0x92a978);
+   box(16,0,-.44,W-16,24,.24,0x789765);
+   box(16.2,.35,-.2,14.8,23.4,.18,0xbb865c);
+   for(let j=0;j<42;j++)box(16.2,.36+j*.56,-.015,14.8,.53,.035,j%2?0xbf8f66:0xc5946a);
+   box(18.4,2.4,.03,11.2,17.2,.14,porcelain);
+   box(19,3,.17,10,16,.04,0x2198ac);
+   for(let j=0;j<40;j++){
+    let l=.3+Math.abs(Math.cos(j*4))*2.2;
+    box(19.3+(j*3.13)%6.9,3.2+j*.39,.213,l,.027,.01,0x80d9cf)
+   }
+   for(let i=0;i<8;i++)box(31.5,i*3,-.2,5,2.65,.23,porcelain);
+   for(let i=0;i<2;i++){
+    let x=20+i*4;
+    box(x,20,.04,2.4,3.3,.42,stone);box(x,20,.46,2.4,3.3,.28,white);box(x,22.4,.75,2.4,.8,.36,teal)
+   }
+   hedge(17,.4,0,12);
+   if(site.wings.length===1){
+    for(const x of [W-5,W-13])for(const y of [4,19])tree(x,y,2.9);
+    box(W-17,7,-.2,16,10,.32,cedar);
+    pergola(W-16,8,.1,14,8);
+    box(W-13,11,.2,8,2.5,2.2,porcelain);
+    for(let i=0;i<4;i++)for(let y of [9,14])box(W-13+i*2,y,.2,1.4,1.4,1.5,stone)
+   }else{
+    tree(39.3,4,1.95);tree(39.3,19,1.65);
+    for(let i=0;i<5;i++)canopy(39.3,8+i*1.8,.48,.9,0x557248)
+   }
+ }
+ function plate(s,z,t,h,c){
+   box(-t,24-t,z,W+t*2,D-24+t*2,h,c);
+   for(const [x,y,w,d] of s.wings)box(x-t,y-t,z,w+t*2,d,h,c)
+ }
+ function terrace(s,z){
+   if(!s.level)return;
+   for(const [x,y,w,d] of s.wings){
+    let step=s.steps?.[x===0?0:1]??y/s.level,b=y-step;
+    box(x-.5,b-.5,z-.49,w+1,step+.5,.49,porcelain);
+    box(x,b,z,w,step,.04,0xc08a60);
+    for(let a=0;a<=16;a+=4)box(x+a,b,z,.11,.11,3.1,ink);
+    for(const h of [.65,1.35,2.05,3])box(x,b,z+h,w,.095,.11,ink);
+    for(let a of [x,x+w])box(a,b,z+3,.11,step,.11,ink);
+    hedge(x+9,b+.4,z+.08,6)
+   }
+ }
+ function facade(s,z){
+   for(const [x,y,w,d] of s.wings){
+    const left=x===0;
+    if(finishMenu.value==='graphite'){
+     for(const a of [x-.63,x+w+.15])box(a,y-1.54,z,.48,2.1,9.36,stone);
+     box(x-.67,y-1.54,z+9.1,w+1.34,2,.44,stone);
+     box(x-.55,y-1.56,z+8.98,w+1.1,.14,.1,0xffd68f)
+    }
+    if(finishMenu.value==='clay'||finishMenu.value==='timber'){
+     for(let j=0;j<13;j++)box(x+2.5+j*.9,y-1.44,z+7.61,.15,1.65,.23,cedar)
+    }
+    if(finishMenu.value==='chalk')box(x-1.1,y-1.74,z+8.68,w+2.2,2.5,.66,porcelain);
+    for(let j=0;j<7;j++)box(x+(s.level?13.35:.22)+.37*j,y-.55,z,.2,.52,9.3,cedar);
+    box(x+2.6,y-.76,z+7.1,10.8,1.6,.35,stone);
+    box(x+2.7,y-.56,z+.6,10.6,1.12,.34,stone);
+    for(let a of [2.65,13.12])box(x+a,y-.53,z+.6,.23,.54,6.65,stone);
+    let side=left?x+w:x;
+    box(side-.65,y+d/2-4.3,z+7,1.5,8.6,.36,stone);
+    for(let j=0;j<6;j++)box(side-.27,y+.6+j*.43,z,.58,.21,9.4,cedar);
+    box(x-.75,y-.84,z+8.96,w+1.5,d+.84,.55,porcelain);
+    box(x-.75,y-.84,z+8.7,w+1.5,.35,.24,stone)
+   }
+   // Recessed screen bays and vertical timber fins beside the stair core.
+   for(let side of [0,W]){
+    const a=side===0?-.6:W+.39;
+    box(a,24,z,.22,8,9.44,stone);
+    for(let j=0;j<10;j++)box(a-.08,24.18+j*.8,z,.43,.26,9.42,cedar);
+   }
+   for(const [x,y,w,d] of s.wings){
+    const a=x===0?-.49:W+.25;
+    box(a,y+.32,z,.25,4.3,9.3,stone);
+    for(let j=0;j<6;j++)box(a-.12,y+5+j*.59,z,.48,.22,9.3,cedar)
+   }
+   if(s.wings.length===1){
+    box(W-8,23.65,z,8,.28,9.35,stone);
+    for(let j=0;j<9;j++)box(W-7.8+j*.85,23.33,z,.33,.52,9.35,cedar)
+   }
+   box(16,22.2,z+7.55,W-32,2,.44,stone);
+   if(!s.level)for(let a of [31,36.6])box(a,22.4,z,.33,.33,7.55,cedar)
+ }
+ function roof(s,z){
+   plate(s,z-.5,.8,.5,porcelain);
+   let left=16;
+   for(const [x,y,w,d] of s.wings){
+    for(const a of [x,x+w])box(a-.22,y,z,.44,d,1.1,porcelain);
+    box(x,y-.25,z,w,.5,1.1,porcelain);
+    box(x+.65,y+.65,z,w-1.3,d-.7,.08,0xcabca8);
+    hedge(x+1.3,y+.95,z+.1,13)
+   }
+   for(let a of [0,W])box(a-.23,24,z,.46,D-24,1.1,porcelain);
+   box(16,23.76,z,W-16*s.wings.length,.48,1.1,porcelain);
+   box(0,D-.23,z,W,.46,1.1,porcelain);
+   for(let i=0;i<6;i++)box(1,25+i*(D-26)/6,z,W-2,(D-26)/6-.07,.03,0xd9d3c6);
+   if(roofMenu.value==='garden'){
+    for(const a of [3,W-15]){
+     box(a,28,z+.04,12,D-32,.25,0x789864);
+     lift=z+.29;
+     for(let j=0;j<3;j++)tree(a+6,32+j*(D-40)/2,1.55+j*.16);
+     lift=0;
+     hedge(a,28,z+.16,11)
+    }
+    pergola(W/2-7,34,z+.04,14,9);
+    box(W/2-6,36,z+.09,12,2,1.25,cedar);
+    hedge(2,D-3,z+.08,W-4);return
+   }
+   if(roofMenu.value==='lounge'){
+    box(4,28,z+.04,W-8,18,.17,0xb58d6a);
+    pergola(5,29,z+.21,18,15);
+    for(let i=0;i<3;i++){
+     box(7,31+i*4,z+.21,3,3.9,1.55,white);
+     box(7,31+i*4,z+1.75,.7,3.9,1.14,stone)
+    }
+    box(12,34,z+.21,6,4,1.3,stone);
+    for(let i=0;i<3;i++){
+     const a=W-11-i*5;box(a,32,z+.21,3.4,8,.66,stone);box(a,32,z+.87,3.4,8,.42,white);box(a,38,z+1.29,3.4,2,.51,teal)
+    }
+    hedge(3,D-3,z+.08,W-6);hedge(4,47,z+.1,W-8);return
+   }
+   // Slatted shade canopy and planted roof borders.
+   pergola(3,28,z+.04,16,11);
+   hedge(2,D-3,z+.08,W-4);
+   for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+     let x=W-21+j*6,y=29+i*4;
+     box(x,y,z+.05,5.9,3.8,.31,ink);
+     for(let k=0;k<4;k++)box(x+.14+k*1.43,y+.1,z+.37,1.37,3.6,.04,0x345476)
+   }
+ }
+
+ /*SERVICES*/
+ const interiors=$('interiors');
+ interiors.onchange=()=>build();
+ const tags=$('tags'),labels=$('labels');
+ labels.onclick=()=>{labels.setAttribute('aria-pressed',labels.getAttribute('aria-pressed')!=='true');draw()};
+ const names={living:'Hall',kitchen:'Kitchen',bathroom:'Bath',bedroom:'Bedroom',master:'Main bedroom',dining:'Dining',study:'Study',salon:'Lounge',atelier:'Studio',screen:'Cinema'};
+ function showNames(w,h,margin){
+  tags.replaceChildren();labels.hidden=ext||exploded;
+  if(labels.hidden||labels.getAttribute('aria-pressed')!=='true'||raf)return;
+  const placed=[];
+  for(const r of plan.rooms.filter(r=>names[r.type])){
+   const t=document.createElement('span');t.textContent=names[r.type];
+   for(const [a,b] of [[r.type==='living'?.22:.5,.27],[.5,.72],[.5,.5],[.75,.5]]){
+    const p=new T.Vector3(r.x+a*r.w-W/2,.6,D/2-r.y-b*r.d).project(cam);
+    const x=(p.x+1)*w/2,y=(1-p.y)*h/2;
+    if(x<margin*w+30||x>w-30||y<12||y>h-12||placed.some(([u,v])=>Math.abs(x-u)<78&&Math.abs(y-v)<24))continue;
+    placed.push([x,y]);t.style.left=x+'px';t.style.top=y+'px';tags.append(t);break
+   }
+  }
+ }
+ let savedView=null;
+ const exterior=$('exterior');
+ exterior.onclick=()=>{
+  if(!ext){
+   savedView={level:level.value,az,tilt,zoom,tall,mep,time,offset:groups[0].position.y/8,visible:groups.map(g=>g.visible),caption:phase.textContent};
+   if(mep)leaveMEP();
+   renderer.shadowMap.autoUpdate=true;level.value='-1';reset()
+  }else{
+   const saved=savedView;savedView=null;
+   level.value=saved?.level||'0';
+   if(!saved){reset();return}
+   if(saved.mep)openMEP();
+   az=saved.az;tilt=saved.tilt;zoom=saved.zoom;tall=saved.tall;
+   $('walls').setAttribute('aria-pressed',tall);build();
+   if(saved.mep){
+    time=saved.time;separate(saved.offset);saved.visible.forEach((v,i)=>visibility(i,v));
+    phase.textContent=saved.caption;draw()
+   }
+  }
+ };
+ for(const b of $('angles').children)b.onclick=()=>{az=Number(b.dataset.angle);tilt=.16;zoom=1.02;draw()};
+ function build(){
+  const furnished=interiors.checked;
+  const sameFloor=mep&&plan===plans[+level.value];
+  renderer.shadowMap.needsUpdate=true;
+  clearFlights();clearDetails();
+  for(const leaf of leaves.children)leaf.material.dispose();
+  leaves.clear();
+  exploded=+level.value===-2;lift=0;
+  boxes=[];ext=+level.value===-1;plan=plans[+level.value]||plans[0];center=ext?plans.length*5:1.4;
+  finishMenu.hidden=!ext;roofMenu.hidden=!ext||!site;
+  [porcelain,stone,cedar,renderWall]=surfaces[ext?finishMenu.value:'sand'];
+  exterior.textContent=ext?(savedView?.mep?'Back to MEP':'Back to plan'):'Explore exterior';
+  exterior.setAttribute('aria-pressed',ext);$('angles').hidden=!ext;
+  const gap=span*.62;
+  if(exploded)center=(plans.length-1)*gap/2+1.5;
+  document.querySelector('footer').textContent='Drag to rotate · Scroll to zoom · '+(ext?'Choose a side or drag to look around':exploded?'Floor spacing exaggerated for clarity':'Click a floor surface for room dimensions');
+  $('furnish').hidden=ext;$('ask').hidden=ext||!furnished;palette.hidden=ext||!furnished;
+  stairMenu.hidden=ext||!stairRoom;$('walls').hidden=ext;$('info').textContent='';
+  const H=ext||tall?9.5:3.1;
+  if(site&&(ext||!plan.court.level))siteWork();
+  (ext||exploded?plans:[plan]).forEach((f,i)=>{
+   lift=exploded?i*gap:0;let z=exploded?0:i*10;
+   if(site){
+    plate(f.court,z-.5,.55,.5,ink);
+    terrace(f.court,z);
+    if(ext)facade(f.court,z);
+   }else box(-.55,-.55,z-.5,W+1.1,D+1.1,.5,ext?stone:ink);
+   for(const [a,b,c,d] of f.cells)box(a,b,z,c-a,d-b,H,renderWall);
+   for(const o of [...f.windows,...f.doors]){
+    function strip(b,h,t,c,start=0,len=o.w){
+     if(o.v)box(o.at-t/2,o.s+start,z+b,t,len,h,c);
+     else box(o.s+start,o.at-t/2,z+b,len,t,h,c)
+    }
+    if(H>7)strip(7,H-7,.74,renderWall);
+    if(o.room){
+     if(ext&&!o.glass&&site){
+      strip(2.68,.28,1.4,stone,-.23,o.w+.46);
+      strip(7,.22,1.65,stone,-.23,o.w+.46)
+     }
+     let sill=o.glass?.94:H>7?3:1,top=Math.min(7,H);
+     strip(0,sill,.75,renderWall);strip(sill,top-sill,.22,o.glass?0x316074:0x77adbf);
+     if(o.glass){
+      for(let k=1;k<4;k++)strip(sill,top-sill,.32,ink,o.w*k/4,.085);
+      strip(top-.9,.08,.31,ink)
+     }
+     for(let a of [0,o.w/2-.06,o.w-.12])strip(sill,top-sill,.34,ink,a,.12);
+     for(let b of [sill,top-.14])strip(b,.14,.83,ink)
+    }else if(ext&&(o.entry||o.terrace)){strip(0,7,.4,oak);strip(2.8,1.6,.54,ink,.42,.12)}
+    else if(o.swing){for(let a of [0,o.w-.1])strip(0,Math.min(H,7),.45,oak,a,.1)}
+   }
+   if(ext)return;
+   f.rooms.forEach(({type,x,y,w,d})=>{
+    const tile=['bathroom','kitchen','utility'].includes(type);
+    box(x,y,0,w,d,.025,furnished?(tile?0xc0c7c2:0xe4c8a6):(tile?0xc9d8da:0xe2ded6));
+    if(tile) {
+    for(let a=2;a<w;a+=2)box(x+a,y,.03,.035,d,.006,white);
+    for(let a=2;a<d;a+=2)box(x,y+a,.03,w,.035,.006,white)
+   }
+   if(furnished&&!tile)for(let a=0;a+.58<w;a+=.6)box(x+a,y,.025,.58,d,.01,[[0xc8a889,0xd6b99a,0xd1b397],[0xecd3ab,0xf0d6ad,0xe4c79c],[0xb48f75,0xbd987b,0xc19f85]][palette.selectedIndex][Math.round(a/.6)%3]);
+    if(type==='screen'){
+     for(let a of (furnished?[3,7,11]:[3,7])){box(x+a,y+d*.45,0,2.25,2.6,1.3,ink);box(x+a,y+d*.45,1.3,2.25,.45,1.45,ink)}
+   }
+   if(furnished&&['salon','atelier','screen','living','master','bedroom','dining','study'].includes(type)){
+    const rw=Math.min(15,w*.69),rd=Math.min(10,d*.69),a=x+(w-rw)/2,b=y+(d-rd)/2;
+    for(let j=0;j<4;j++)box(a+j*.14,b+j*.14,.042+j*.011,rw-j*.28,rd-j*.28,.01,[scheme[0],scheme[3],scheme[1],type==='screen'?scheme[5]:scheme[4]][j]);
+   }
+   if(type==='stairs'){
+     const r=f.rooms.find(row=>row.type==='stairs'),g=new T.Group();
+     g.position.set(x-W/2,lift,D/2-y);
+     // Cutaway diagram: compress the rise; full height is available in the detail view.
+     g.scale.y=.64;flightLayer.add(g);
+     flight(g,f.flights[stairMenu.value||r.staircase||'return'],r,false)
+   }
+   });
+   if(furnished)dress(f);else essentials(f)
+  });
+  lift=0;
+  if(ext&&site)roof(plans.at(-1).court,plans.length*10);
+  else if(ext){
+   let h=10*plans.length;
+   box(-.85,-.85,h-.5,W+1.7,D+1.7,.5,ink);
+   for(let y of [0,D])box(-.38,y-.37,h,W+.76,.74,3,white);
+   for(let x of [0,W])box(x-.37,0,h,.74,D,3,white);
+   box(-2,-3,-.85,W+4,D+5,.35,0x94ad82)
+  }
+  if(mesh){scene.remove(mesh);mesh.dispose()}
+  mesh=new T.InstancedMesh(cube,mat,boxes.length);
+  boxes.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c)});
+  mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);if(sameFloor){center=4.5;document.querySelector('footer').textContent='MEP concept only · Routes are illustrative and require engineering review'}else if(mep)routeServices();if(stairRoom&&!ext&&stairMenu.value!==(stairRoom.staircase||'return'))document.querySelector('footer').textContent='Stair preview · Use Design → Staircase → Draw plan to update drawings';draw()
+ }
+ function draw(){
+  const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  const margin=mep&&sheet.offsetWidth?(sheet.offsetWidth+18)/w:0;
+  const extent=Math.hypot(W+3,D+3),size=Math.max(extent*h/w/(1-margin),extent*Math.sin(tilt)+(ext||exploded?center*2+5:tall?10:5)*Math.cos(tilt))*1.1/zoom;
+  Object.assign(cam,{left:-size*w/h/2,right:size*w/h/2,top:size/2,bottom:-size/2,near:.1,far:span*6});
+  cam.position.set(Math.sin(az)*Math.cos(tilt)*span*2,center+Math.sin(tilt)*span*2,Math.cos(az)*Math.cos(tilt)*span*2);
+  cam.left-=margin*size*w/h/2;cam.right-=margin*size*w/h/2;cam.lookAt(0,center,0);cam.updateProjectionMatrix();renderer.render(scene,cam);showNames(w,h,margin)
+ }
+ function reset(){az=site?-.42:.55;tilt=+level.value<0?.44:1.03;zoom=+level.value<0?1.04:1.1;tall=false;$('walls').setAttribute('aria-pressed',false);build()}
+ function refreshRoom(){
+  if(mep)leaveMEP();renderer.shadowMap.autoUpdate=true;reset()
+ }
+ level.onchange=()=>{savedView=null;if(mep)openMEP();else reset()};
+ $('reset').onclick=()=>mep?openMEP():refreshRoom();
+ $('walls').onclick=()=>{pauseTour();tall=!tall;$('walls').setAttribute('aria-pressed',tall);build()};
+ $('topview').onclick=()=>{pauseTour();az=0;tilt=1.57079;draw()};
+ function magnify(k){pauseTour();zoom=Math.min(4,Math.max(.55,zoom*k));draw()}
+ $('plus').onclick=()=>magnify(1.2);$('minus').onclick=()=>magnify(1/1.2);
+ cv.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001))};
+ let drag;
+ cv.onpointerdown=e=>{pauseTour();cv.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,az,tilt]};
+ cv.onpointermove=e=>{if(drag){az=drag[2]-(e.clientX-drag[0])*.009;tilt=Math.max(.08,Math.min(1.57079,drag[3]+(e.clientY-drag[1])*.008));draw()}};
+ cv.onpointercancel=()=>drag=null;
+ cv.onpointerup=e=>{
+  if(!mep&&!ext&&!exploded&&drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5){
+   const ray=new T.Raycaster(),b=cv.getBoundingClientRect();
+   ray.setFromCamera({x:2*(e.clientX-b.left)/b.width-1,y:1-2*(e.clientY-b.top)/b.height},cam);
+   const p=ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3());
+   const r=plan.rooms.find(r=>p.x+W/2>=r.x&&p.x+W/2<=r.x+r.w&&D/2-p.z>=r.y&&D/2-p.z<=r.y+r.d);
+   $('info').textContent=r?r.name+' · '+r.w.toFixed(1)+' × '+r.d.toFixed(1)+' ft':''
+  }drag=null
+ };
+ level.value='0';reset();
+ if(new URLSearchParams(location.search).has('mep'))openMEP();
+ new ResizeObserver(()=>{renderer.setSize(stage.clientWidth,stage.clientHeight);draw()}).observe(stage)
+}
+</script></html>

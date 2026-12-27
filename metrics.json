@@ -1,0 +1,9 @@
+{
+  "train": 2443,
+  "test": 613,
+  "test_briefs_comparable": 78,
+  "mean_baseline_mae": 6.466112875414407,
+  "model_mae": 1.195485619117253,
+  "first_valid": 73.95672881275449,
+  "model_choice": 78.03387700833485
+}

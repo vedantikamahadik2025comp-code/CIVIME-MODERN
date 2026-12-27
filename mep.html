@@ -1,0 +1,17 @@
+<style>
+#services,#tour{background:#124e55;color:white}
+#layers:not([hidden]){display:flex;justify-content:center;flex-wrap:wrap;gap:5px;padding:0 4px 7px}
+#layers button{font-size:12px;padding:6px 9px}
+#layers button[data-i]::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dot);margin-right:6px}
+#layers button[aria-pressed=true]{background:white;color:#18354a;border-color:var(--dot)}
+#layers button[aria-pressed=false]{opacity:.58;text-decoration:line-through}
+#sheet{position:absolute;left:12px;top:4%;width:min(24%,250px);height:92%;background:#ffffffed;border:1px solid #cbd5db;border-radius:5px;padding:12px;pointer-events:none;color:#1e3446;box-shadow:0 5px 17px #22374810}
+#sheet:not([hidden]){display:flex;flex-direction:column;gap:7px}
+#sheet svg{flex:1;min-height:0;width:100%}
+#sheet b{font:700 11px monospace;letter-spacing:1px;color:#146566}
+#sheet strong{font-size:16px}
+#sheet small{border-top:1px solid #b2c3ce;padding-top:7px;font:11px monospace}
+#phase{position:absolute;right:3%;bottom:4%;background:#123347ed;color:white;padding:9px 15px;border-radius:4px;font-size:13px;pointer-events:none}
+@media(max-width:680px),(max-height:440px){#sheet:not([hidden]){display:none}#phase{font-size:11px;padding:5px 8px}}
+</style>
+<div id="layers" hidden><button id="tour">▶ Play reel</button><button id="inside">Separate layers</button></div>
